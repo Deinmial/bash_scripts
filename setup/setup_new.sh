@@ -611,20 +611,25 @@ if [ -f "$NODE_EXPORTER_BIN" ]; then
     # Перемещаем бинарник
     cp -f "$NODE_EXPORTER_BIN" /usr/bin/node_exporter
     chmod +x /usr/bin/node_exporter
+elif [ -x /usr/bin/node_exporter ]; then
+    log "node_exporter уже установлен (/usr/bin/node_exporter) — пропуск копирования"
+else
+    error_exit "Бинарник node_exporter не найден и не установлен: $NODE_EXPORTER_BIN"
+fi
 
-    # Создаем пользователя
-    if ! id -u node_exporter >/dev/null 2>&1; then
-        useradd -rs /bin/false node_exporter
-        log "Пользователь node_exporter создан"
-    else
-        log "Пользователь node_exporter уже существует"
-    fi
+# Создаем пользователя
+if ! id -u node_exporter >/dev/null 2>&1; then
+    useradd -rs /bin/false node_exporter
+    log "Пользователь node_exporter создан"
+else
+    log "Пользователь node_exporter уже существует"
+fi
 
-    # Меняем владельца
-    chown node_exporter:node_exporter /usr/bin/node_exporter
+# Меняем владельца
+chown node_exporter:node_exporter /usr/bin/node_exporter
 
-    # Создаем systemd unit файл
-    cat > /etc/systemd/system/node_exporter.service << 'EOF'
+# Создаем systemd unit файл
+cat > /etc/systemd/system/node_exporter.service << 'EOF'
 [Unit]
 Description=Prometheus Node Exporter
 After=network.target
@@ -640,16 +645,13 @@ ExecStart=/usr/bin/node_exporter
 WantedBy=multi-user.target
 EOF
 
-    log "Systemd unit файл создан"
+log "Systemd unit файл создан"
 
-    # Перезагружаем systemd и запускаем сервис
-    systemctl daemon-reload
-    systemctl enable --now node_exporter
+# Перезагружаем systemd и запускаем сервис
+systemctl daemon-reload
+systemctl enable --now node_exporter
 
-    log "Node Exporter установлен и запущен"
-else
-    error_exit "Бинарник node_exporter не найден: $NODE_EXPORTER_BIN"
-fi
+log "Node Exporter установлен и запущен"
 
 # ---------------------------------------------------------
 # 14. Установка Справки БК
