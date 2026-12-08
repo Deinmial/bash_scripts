@@ -17,6 +17,8 @@ GREEN='\033[0;32m'
 RED='\033[0;31m'
 NC='\033[0m'
 
+REBOOT_AFTER="${REBOOT_AFTER:-yes}"
+
 log() {
     echo -e "${GREEN}[INFO] $1${NC}"
 }
@@ -593,15 +595,11 @@ log "Настройка XRDP для $DESKTOP_ENV..."
 apt-get install -y xrdp
 
 STARTWM="/etc/xrdp/startwm.sh"
+sed -i '/mate-session/d; /startxfce4/d; /gnome-session/d; /startkde/d; /cinnamon-session/d' "$STARTWM"
 if grep -q "exit 0" "$STARTWM"; then
-    # Удаляем старые команды сессий, чтобы не было конфликтов
-    sed -i '/mate-session/d; /startxfce4/d; /gnome-session/d; /startkde/d; /cinnamon-session/d' "$STARTWM"
-    # Вставляем новую команду перед exit 0
     sed -i "/^exit 0/i\\$SESSION_CMD" "$STARTWM"
-    log "startwm.sh настроен на $SESSION_CMD"
 else
-    echo "$SESSION_CMD" >> "$STARTWM"
-    echo "exit 0" >> "$STARTWM"
+    printf '%s\nexit 0\n' "$SESSION_CMD" >> "$STARTWM"
 fi
 
 getent group tsusers >/dev/null 2>&1 || groupadd tsusers
@@ -616,7 +614,7 @@ for user in "${RDP_USERS[@]}"; do
 done
 
 systemctl enable xrdp
-systemctl restart xrdp
+systemctl is-active --quiet xrdp && log "xrdp уже запущен" || systemctl start xrdp
 log "XRDP запущен"
 
 # ---------------------------------------------------------
@@ -663,8 +661,7 @@ EOF
 
     # Перезагружаем systemd и запускаем сервис
     systemctl daemon-reload
-    systemctl enable node_exporter
-    systemctl start node_exporter
+    systemctl enable --now node_exporter
 
     log "Node Exporter установлен и запущен"
 else
@@ -719,12 +716,12 @@ log "Правило установлено: $UDEV_RULE"
 # ---------------------------------------------------------
 log "========================================="
 log "НАСТРОЙКА ЗАВЕРШЕНА"
-log "Перезагрузка через 10 секунд..."
 log "========================================="
 
-for i in {10..1}; do
-    echo -n "$i "
-    sleep 1
-done
-echo ""
-reboot
+if [ "$REBOOT_AFTER" = "yes" ]; then
+    log "Перезагрузка через 10 секунд (REBOOT_AFTER=no чтобы отменить)..."
+    for i in {10..1}; do echo -n "$i "; sleep 1; done; echo ""
+    reboot
+else
+    log "Перезагрузка пропущена (REBOOT_AFTER=no)"
+fi
