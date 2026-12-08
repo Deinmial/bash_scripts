@@ -245,6 +245,26 @@ find_latest_rpm() {
     fi
 }
 
+# Состояние установки
+SETUP_STATE_DIR="/var/lib/alt-setup"
+mkdir -p "$SETUP_STATE_DIR"
+
+# Установка пакета из SRC_DIR с fallback на "уже установлен"
+install_pkg_if_present() {
+    local pkg_path="$1"
+    local rpm_name="$2"
+    if [ -n "$pkg_path" ] && [ -f "$pkg_path" ]; then
+        log "Найден пакет: $(basename "$pkg_path")"
+        apt-get install -y "$pkg_path"
+        return 0
+    fi
+    if rpm -q "$rpm_name" >/dev/null 2>&1; then
+        log "$rpm_name уже установлен — пропуск установки"
+        return 0
+    fi
+    error_exit "Пакет $rpm_name не найден в $SRC_DIR и не установлен"
+}
+
 # ---------------------------------------------------------
 # 1. Подготовка SSH
 # ---------------------------------------------------------
@@ -323,13 +343,7 @@ log "Поиск и установка последней версии R7-Office.
 
 # Ищем все rpm пакеты r7-office в директории
 R7_PKG=$(find_latest_rpm "r7-office-*.rpm" "$SRC_DIR")
-
-if [ -n "$R7_PKG" ] && [ -f "$R7_PKG" ]; then
-    log "Найден пакет: $(basename $R7_PKG)"
-    apt-get install -y "$R7_PKG"
-else
-    error_exit "Пакет R7-Office не найден в $SRC_DIR"
-fi
+install_pkg_if_present "$R7_PKG" "r7-office"
 
 # ---------------------------------------------------------
 # 7. Шрифты
@@ -350,12 +364,21 @@ fi
 log "Поиск и установка последней версии Kaspersky klnagent64..."
 
 KLN_PKG=$(find_latest_rpm "klnagent64-*.rpm" "$SRC_DIR")
+install_pkg_if_present "$KLN_PKG" "klnagent64"
 
-if [ -n "$KLN_PKG" ] && [ -f "$KLN_PKG" ]; then
-    log "Найден пакет: $(basename $KLN_PKG)"
-    apt-get install -y "$KLN_PKG"
+KLN_MARKER="$SETUP_STATE_DIR/klnagent.done"
+KLN_SERVICE_ACTIVE=0
+if systemctl is-active --quiet klpagent 2>/dev/null; then
+    KLN_SERVICE_ACTIVE=1
+fi
 
-    # Запускаем пост-инсталляцию
+if [ -f "$KLN_MARKER" ] || [ "$KLN_SERVICE_ACTIVE" = "1" ]; then
+    log "Kaspersky Agent уже настроен (маркер/сервис klpagent активен) — пропуск postinstall"
+    # На случай, если маркер есть, а сервис выключен — включим
+    systemctl enable --now klpagent 2>/dev/null || true
+else
+    log "Запуск postinstall.pl для Kaspersky Agent..."
+    set +e
     /usr/bin/expect << 'EOD'
     set timeout 60
     spawn /opt/kaspersky/klnagent64/lib/bin/setup/postinstall.pl
@@ -392,9 +415,16 @@ if [ -n "$KLN_PKG" ] && [ -f "$KLN_PKG" ]; then
 
     expect eof
 EOD
-    log "Kaspersky Agent настроен"
-else
-    error_exit "Пакет Kaspersky klnagent64 не найден в $SRC_DIR"
+    EXPECT_RC=$?
+    set -e
+
+    if [ $EXPECT_RC -eq 0 ] && systemctl is-active --quiet klpagent 2>/dev/null; then
+        touch "$KLN_MARKER"
+        log "Kaspersky Agent настроен (маркер создан: $KLN_MARKER)"
+    else
+        log "WARNING: postinstall.pl вернул код $EXPECT_RC или сервис klpagent не активен."
+        log "WARNING: проверьте настройку агента вручную. Маркер не создан."
+    fi
 fi
 
 # ---------------------------------------------------------
@@ -404,12 +434,20 @@ log "Поиск и установка последней версии Kaspersky 
 
 # Используем шаблон kesl-[0-9]*, чтобы случайно не захватить kesl-gui
 KESL_PKG=$(find_latest_rpm "kesl-[0-9]*.rpm" "$SRC_DIR")
+install_pkg_if_present "$KESL_PKG" "kesl"
 
-if [ -n "$KESL_PKG" ] && [ -f "$KESL_PKG" ]; then
-    log "Найден пакет: $(basename $KESL_PKG)"
-    apt-get install -y "$KESL_PKG"
+KESL_MARKER="$SETUP_STATE_DIR/kesl.done"
+KESL_SERVICE_ACTIVE=0
+if systemctl is-active --quiet kesl 2>/dev/null; then
+    KESL_SERVICE_ACTIVE=1
+fi
 
+if [ -f "$KESL_MARKER" ] || [ "$KESL_SERVICE_ACTIVE" = "1" ]; then
+    log "KESL уже настроен (маркер/сервис kesl активен) — пропуск kesl-setup.pl"
+    systemctl enable --now kesl 2>/dev/null || true
+else
     log "Запуск автоматической настройки KESL (kesl-setup.pl)..."
+    set +e
     /usr/bin/expect << 'EOD'
     set timeout 120
     spawn /opt/kaspersky/kesl/bin/kesl-setup.pl
@@ -454,9 +492,16 @@ if [ -n "$KESL_PKG" ] && [ -f "$KESL_PKG" ]; then
 
     expect eof
 EOD
-    log "Kaspersky Endpoint Security (KESL) успешно настроен"
-else
-    error_exit "Пакет KESL не найден в $SRC_DIR"
+    EXPECT_RC=$?
+    set -e
+
+    if [ $EXPECT_RC -eq 0 ] && systemctl is-active --quiet kesl 2>/dev/null; then
+        touch "$KESL_MARKER"
+        log "KESL успешно настроен (маркер создан: $KESL_MARKER)"
+    else
+        log "WARNING: kesl-setup.pl вернул код $EXPECT_RC или сервис kesl не активен."
+        log "WARNING: проверьте настройку KESL вручную. Маркер не создан."
+    fi
 fi
 
 # ---------------------------------------------------------
@@ -465,14 +510,7 @@ fi
 log "Поиск и установка Kaspersky Endpoint Security GUI..."
 
 KESL_GUI_PKG=$(find_latest_rpm "kesl-gui-*.rpm" "$SRC_DIR")
-
-if [ -n "$KESL_GUI_PKG" ] && [ -f "$KESL_GUI_PKG" ]; then
-    log "Найден пакет: $(basename $KESL_GUI_PKG)"
-    apt-get install -y "$KESL_GUI_PKG"
-    log "Kaspersky Endpoint Security GUI установлен"
-else
-    error_exit "Пакет KESL-GUI не найден в $SRC_DIR"
-fi
+install_pkg_if_present "$KESL_GUI_PKG" "kesl-gui"
 
 # ---------------------------------------------------------
 # 9. Yandex Browser
@@ -640,16 +678,13 @@ log "Поиск и установка последней версии Справ
 
 # Ищем все rpm пакеты SpravkiBk в директории
 BK_PKG=$(find_latest_rpm "SpravkiBk-*.rpm" "$SRC_DIR")
+install_pkg_if_present "$BK_PKG" "SpravkiBk"
 
-if [ -n "$BK_PKG" ] && [ -f "$BK_PKG" ]; then
-    log "Найден пакет: $(basename $BK_PKG)"
-    apt-get install -y "$BK_PKG"
-
-    log "Установка прав для корректной работы"
+if [ -f /opt/spravki-bk/chrome-sandbox ]; then
     chown root:root /opt/spravki-bk/chrome-sandbox
     chmod 4755 /opt/spravki-bk/chrome-sandbox
 else
-    error_exit "Пакет SpravkiBk не найден в $SRC_DIR"
+    log "/opt/spravki-bk/chrome-sandbox не найден — проверьте установку Справки БК"
 fi
 
 # ---------------------------------------------------------
