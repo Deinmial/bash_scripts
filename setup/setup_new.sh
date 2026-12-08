@@ -261,8 +261,8 @@ add_key_to_authorized "root" "$SRC_DIR/2_ssh/id_ed25519.pub"
 SSHD_CONFIG_OLD="/etc/openssh/sshd_config"
 if [ -f "$SSHD_CONFIG_OLD" ]; then
     apply_ssh_config "$SSHD_CONFIG_OLD"
-    systemctl enable --now sshd
-    systemctl restart sshd
+    systemctl enable sshd
+    systemctl is-active --quiet sshd && systemctl restart sshd || systemctl start sshd
 fi
 
 # ---------------------------------------------------------
