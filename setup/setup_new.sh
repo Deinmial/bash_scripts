@@ -251,11 +251,11 @@ find_latest_rpm() {
 log "Настройка SSH ключей и базовой конфигурации..."
 
 # 1. Мой ключ (в root и в мой пользователь)
-add_key_to_authorized "root" "$SRC_DIR/1_ssh/id_rsa.pub"
-add_key_to_authorized "d.homyakov" "$SRC_DIR/1_ssh/id_rsa.pub"
+add_key_to_authorized "root" "$SRC_DIR/1_ssh/id_ed25519.pub"
+add_key_to_authorized "d.homyakov" "$SRC_DIR/1_ssh/id_ed25519.pub"
 
 # 2. Ключ второго админа (только в root)
-add_key_to_authorized "root" "$SRC_DIR/2_ssh/id_rsa.pub"
+add_key_to_authorized "root" "$SRC_DIR/2_ssh/id_ed25519.pub"
 
 # Применяем конфиг к текущему sshd (чтобы не потерять доступ до сборки нового)
 SSHD_CONFIG_OLD="/etc/openssh/sshd_config"
