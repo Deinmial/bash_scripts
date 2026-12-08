@@ -655,24 +655,31 @@ else
 fi
 
 # ---------------------------------------------------------
-# 15. Установка usbguard
+# 15. Запрет USB-накопителей через udev
 # ---------------------------------------------------------
-log "Установка usbguard..."
-log "Вставьте все устройства которые будут использоваться на этом устройстве"
-log "Через 10 секунд начнётся установка и настройка"
-sleep 10
-apt-get install -y usbguard
+log "Настройка запрета USB mass storage через udev..."
 
-log "Генерирация начальной политики"
-usbguard generate-policy > /etc/usbguard/rules.conf
+UDEV_RULE="/etc/udev/rules.d/99-block-usb-storage.rules"
 
-# Добавляем block в конец файла, если его там еще нет
-log "Добавление правила блокировки по умолчанию в конец политики"
-if ! tail -n 1 /etc/usbguard/rules.conf | grep -q "^block"; then
-    echo "block" >> /etc/usbguard/rules.conf
-fi
+cat > "$UDEV_RULE" <<'EOF'
+# /etc/udev/rules.d/99-block-usb-storage.rules
+# Блокировка USB-накопителей (сгенерировано alt-setup)
 
-systemctl enable usbguard
+# 1. Деавторизуем USB-интерфейс mass storage (класс 08) на уровне ядра
+SUBSYSTEM=="usb", ATTR{bInterfaceClass}=="08", ATTR{authorized}="0"
+
+# 2. Дополнительно: говорим udisks/десктопу не трогать USB-блочные устройства
+SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{UDISKS_IGNORE}="1"
+SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{UDISKS_AUTO}="0"
+EOF
+
+chmod 644 "$UDEV_RULE"
+
+log "Перезагрузка правил udev..."
+udevadm control --reload-rules
+udevadm trigger
+
+log "Правило установлено: $UDEV_RULE"
 
 # ---------------------------------------------------------
 # 16. Перезагрузка
