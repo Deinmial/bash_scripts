@@ -277,7 +277,7 @@ grep -qxF "10.38.94.5	glad1" /etc/hosts || echo "10.38.94.5	glad1" >> /etc/hosts
 # 3. Репозитории
 # ---------------------------------------------------------
 log "Настройка репозиториев..."
-apt-repo rm all
+apt-repo rm all 2>/dev/null || true
 apt-repo add rpm http://10.3.2.135/mirror p10/branch/noarch classic
 apt-repo add rpm http://10.3.2.135/mirror p10/branch/x86_64 classic
 apt-repo add rpm http://10.3.2.135/mirror p10/branch/x86_64-i586 classic
