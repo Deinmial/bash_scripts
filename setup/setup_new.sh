@@ -301,9 +301,7 @@ apt-get install -y pam_mount cifs-utils systemd-settings-enable-kill-user-proces
 log "Настройка PAM..."
 PAM_FILE="/etc/pam.d/system-auth"
 
-if [ ! -f "${PAM_FILE}.bak" ]; then
-    cp "$PAM_FILE" "${PAM_FILE}.bak"
-fi
+[ -f "${PAM_FILE}.bak" ] || cp "$PAM_FILE" "${PAM_FILE}.bak"
 
 sed -i '/pam_mount.so/d' "$PAM_FILE"
 sed -i '/pam_succeed_if.so.*systemd-user/d' "$PAM_FILE"
