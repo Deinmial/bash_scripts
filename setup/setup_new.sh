@@ -519,7 +519,37 @@ install_pkg_if_present "$KESL_GUI_PKG" "kesl-gui"
 # ---------------------------------------------------------
 log "Установка Yandex Browser..."
 apt-get install -y apt-conf-yandex-browser
-apt-get update
+
+# Функция: apt-get update с повторами (прокси бывает нестабилен)
+apt_update_retry() {
+    local max_attempts="${1:-3}"
+    local attempt=1
+    local delay=5
+
+    while [ "$attempt" -le "$max_attempts" ]; do
+        log "apt-get update — попытка $attempt из $max_attempts..."
+        if apt-get update -y; then
+            log "apt-get update успешен (попытка $attempt)"
+            return 0
+        fi
+        log "WARNING: apt-get update упал (попытка $attempt)"
+        apt-get clean
+        rm -rf /var/lib/apt/lists/partial/*
+        if [ "$attempt" -lt "$max_attempts" ]; then
+            log "Пауза ${delay}с перед следующей попыткой..."
+            sleep "$delay"
+            delay=$((delay * 2))   # 5 -> 10 -> 20
+        fi
+        attempt=$((attempt + 1))
+    done
+
+    return 1
+}
+
+if ! apt_update_retry 3; then
+    error_exit "apt-get update не удался после 3 попыток"
+fi
+
 apt-get install -y yandex-browser-stable
 
 # ---------------------------------------------------------
